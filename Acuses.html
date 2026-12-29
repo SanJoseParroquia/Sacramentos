@@ -43,6 +43,14 @@ td{display:flex;justify-content:space-between;gap:12px;border:0;border-bottom:1p
 td::before{content:attr(data-t);font-weight:600;text-align:left}
 td:empty{display:none}
 }
+.lleno{background:#fff6a8}
+button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;color:#fff;border-radius:4px}
+#caja i{position:absolute;width:36px;height:36px;display:flex;touch-action:none}
+#caja i::after{content:"";width:20px;height:20px;border-radius:50%;background:#ffd400;border:3px solid #000}
+[data-h=nw]{left:-3px;top:-3px;align-items:flex-start;justify-content:flex-start}
+[data-h=ne]{right:-3px;top:-3px;align-items:flex-start;justify-content:flex-end}
+[data-h=sw]{left:-3px;bottom:-3px;align-items:flex-end;justify-content:flex-start}
+[data-h=se]{right:-3px;bottom:-3px;align-items:flex-end;justify-content:flex-end}
 </style>
 </head>
 <body>
@@ -70,16 +78,14 @@ td:empty{display:none}
 <dialog id="verQR"><div id="imagenQR"></div><p id="textoQR" style="word-break:break-all"></p><button onclick="verQR.close()">Cerrar</button></dialog>
 <div id="oculto" hidden></div>
 <dialog id="dlgFolio">
-  <p>Arrastra el recuadro sobre el folio y ajusta su tamaño.</p>
+  <p>Arrastra el recuadro para moverlo, o sus puntos para cambiar el tamaño.</p>
   <div style="text-align:center">
     <div id="marco" style="position:relative;display:inline-block;overflow:hidden;line-height:0">
       <video id="video" autoplay playsinline muted style="max-width:100%;max-height:45vh"></video>
       <img id="fija" alt="Foto por recortar" style="max-width:100%;max-height:45vh" hidden>
-      <div id="caja" style="position:absolute;border:3px solid #ffd400;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:move"></div>
+      <div id="caja" style="position:absolute;border:3px solid #ffd400;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:move"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
     </div>
   </div>
-  <label>Ancho del recuadro<input type="range" id="ancho" min="10" max="100" value="80"></label>
-  <label>Alto del recuadro<input type="range" id="alto" min="5" max="100" value="20"></label>
   <div class="acciones"><button class="principal" id="capturar">Leer folio</button><button id="cancelarFolio">Cancelar</button></div>
 </dialog>
 
@@ -145,6 +151,7 @@ function leer(p, texto) {
   parentescoManual = false;
   inferirParentesco();
   $(`${p}-qr`).value = crudo[p];
+  marcar();
   aviso(`QR de ${PERSONAS[p]} capturado. Revisa los datos.`);
 }
 
@@ -191,33 +198,55 @@ async function leerFolio(imagen) {
     const folio = data.text.replace(/\s+/g, '').toUpperCase();
     $('folio').value = folio;
     aviso(folio ? `Folio leído: ${folio}. Revisa en especial O y 0, I y 1.` : 'No se leyó el folio. Ajusta el recuadro o escríbelo.');
+    marcar();
   } catch(err) {
     aviso('No se pudo leer la imagen. Revisa tu conexión o escribe el folio.');
   }
 }
 
 // Posición y tamaño del recuadro, en porcentaje de la imagen
-const caja = {x:10, y:40};
+const caja = {x:10, y:40, w:80, h:20};
 let flujo = null, arrastre = null;
 function dibujarCaja() {
-  const w = +$('ancho').value, h = +$('alto').value;
-  caja.x = Math.min(Math.max(caja.x, 0), 100 - w);
-  caja.y = Math.min(Math.max(caja.y, 0), 100 - h);
-  Object.assign($('caja').style, {left:caja.x+'%', top:caja.y+'%', width:w+'%', height:h+'%'});
+  Object.assign($('caja').style, {left:caja.x+'%', top:caja.y+'%', width:caja.w+'%', height:caja.h+'%'});
 }
-$('ancho').oninput = $('alto').oninput = dibujarCaja;
+const limitar = (v, min, max) => Math.min(Math.max(v, min), max);
 $('caja').onpointerdown = e => {
-  arrastre = {x:e.clientX, y:e.clientY, cx:caja.x, cy:caja.y};
+  const punto = e.target.closest('[data-h]');
+  arrastre = {x:e.clientX, y:e.clientY, c:{...caja}, h: punto ? punto.dataset.h : ''};
   $('caja').setPointerCapture(e.pointerId);
 };
 $('caja').onpointermove = e => {
   if (!arrastre) return;
-  const r = $('marco').getBoundingClientRect();
-  caja.x = arrastre.cx + (e.clientX - arrastre.x) / r.width * 100;
-  caja.y = arrastre.cy + (e.clientY - arrastre.y) / r.height * 100;
+  const r = $('marco').getBoundingClientRect(), {c, h} = arrastre;
+  const dx = (e.clientX - arrastre.x) / r.width * 100;
+  const dy = (e.clientY - arrastre.y) / r.height * 100;
+  if (!h) {
+    caja.x = limitar(c.x + dx, 0, 100 - c.w);
+    caja.y = limitar(c.y + dy, 0, 100 - c.h);
+  } else {
+    let izq = c.x, der = c.x + c.w, arr = c.y, aba = c.y + c.h;
+    if (h.includes('w')) izq = limitar(izq + dx, 0, der - 15);
+    if (h.includes('e')) der = limitar(der + dx, izq + 15, 100);
+    if (h.includes('n')) arr = limitar(arr + dy, 0, aba - 8);
+    if (h.includes('s')) aba = limitar(aba + dy, arr + 8, 100);
+    Object.assign(caja, {x:izq, y:arr, w:der - izq, h:aba - arr});
+  }
   dibujarCaja();
 };
 $('caja').onpointerup = $('caja').onpointercancel = () => arrastre = null;
+
+// Amarillo en los campos con dato
+function marcar() {
+  document.querySelectorAll('.folio input:not([type=file]), fieldset input:not([type=file])')
+    .forEach(i => i.classList.toggle('lleno', i.value.trim() !== ''));
+  $('parentesco').classList.toggle('lleno', parentescoManual || Boolean(crudo.tutor && crudo.nino));
+}
+document.addEventListener('input', marcar);
+document.addEventListener('change', marcar);
+// Verde en los botones de captura ya usados
+document.querySelectorAll('[data-cam], #camFolio').forEach(el => el.addEventListener('click', () => el.classList.add('usado')));
+document.querySelectorAll('input[type=file]').forEach(el => el.addEventListener('change', () => el.classList.add('usado')));
 
 function abrirRecorte(esFoto) {
   $('video').hidden = esFoto;
@@ -253,7 +282,7 @@ $('capturar').onclick = () => {
   const m = foto ? $('fija') : $('video');
   const W = foto ? m.naturalWidth : m.videoWidth, H = foto ? m.naturalHeight : m.videoHeight;
   if (!W || (!foto && !flujo)) return;
-  const w = W * $('ancho').value / 100, h = H * $('alto').value / 100;
+  const w = W * caja.w / 100, h = H * caja.h / 100;
   const escala = Math.min(3, Math.max(1, 150 / h)); // agranda recortes pequeños
   const c = document.createElement('canvas');
   c.width = w * escala; c.height = h * escala;
@@ -271,6 +300,8 @@ function limpiar() {
   $('parentesco').value = 'Tutor';
   $('folio').value = ''; $('vista').hidden = true;
   document.querySelectorAll('details').forEach(d => d.open = false);
+  document.querySelectorAll('.usado').forEach(e => e.classList.remove('usado'));
+  marcar();
 }
 $('limpiar').onclick = () => { limpiar(); aviso(''); };
 
