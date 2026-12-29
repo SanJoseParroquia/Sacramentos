@@ -53,6 +53,12 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 #lista p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:6px 0;border-bottom:1px solid var(--fondo);overflow-wrap:anywhere}
 #lista h3{margin:14px 0 4px}
 @media(max-width:700px){#lista{display:block}.tabla{display:none}}
+#dlgFolio{width:96vw;max-width:640px;padding:8px}
+#marco{display:block;position:relative;width:100%;height:60vh;overflow:hidden;background:#000}
+#video,#fija{width:100%;height:100%}
+#video{object-fit:cover}
+#fija{object-fit:contain}
+#video[hidden],#fija[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -60,11 +66,18 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 <h1>Registro de tutor y niñ@</h1>
 <p>Escanea el QR de la CURP de cada persona. Puedes usar la cámara, una foto o un lector USB.</p>
 <section class="folio">
+  <p>Inicio del formulario: <b id="inicio"></b></p>
+  <label>Lugar de captura<input id="lugar" readonly placeholder="Se llena con el GPS"></label>
+  <label>Localidad<input id="localidad" readonly placeholder="Se llena con el GPS"></label>
+  <p>GPS: <span id="gps">Buscando ubicación…</span></p>
+  <button type="button" id="ubicar">Actualizar ubicación</button>
+  <p><small>La localidad se consulta en OpenStreetMap (© colaboradores de OpenStreetMap).</small></p>
   <label for="folio">Folio</label>
   <input id="folio" autocapitalize="characters" autocomplete="off" placeholder="Escríbelo o toma una foto">
   <div class="acciones"><button type="button" class="principal" id="camFolio">Escanear folio con cámara</button></div>
   <label>O sube una foto del folio<input type="file" id="fotoFolio" accept="image/*"></label>
   <img id="vista" alt="Foto del folio" hidden>
+  <p>Escaneo del folio: <b id="escaneo">Sin escaneo</b></p>
 </section>
 <div class="par" id="par"></div>
 <p id="aviso" role="status"></p>
@@ -83,9 +96,9 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 <dialog id="dlgFolio">
   <p>Arrastra el recuadro para moverlo, o sus cuadros para cambiar el tamaño.</p>
   <div style="text-align:center">
-    <div id="marco" style="position:relative;display:inline-block;overflow:hidden;line-height:0">
-      <video id="video" autoplay playsinline muted style="max-width:100%;max-height:45vh"></video>
-      <img id="fija" alt="Foto por recortar" style="max-width:100%;max-height:45vh" hidden>
+    <div id="marco" >
+      <video id="video" autoplay playsinline muted></video>
+      <img id="fija" alt="Foto por recortar" hidden>
       <div id="caja" style="position:absolute;border:2px dashed #ffd400;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:move"><i data-h="n"></i><i data-h="s"></i><i data-h="e"></i><i data-h="w"></i><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
     </div>
   </div>
@@ -120,6 +133,51 @@ for (const [p, titulo] of Object.entries(PERSONAS)) {
 }
 
 const aviso = t => $('aviso').textContent = t;
+const fecha = iso => iso ? new Date(iso).toLocaleString('es-MX', {dateStyle:'short', timeStyle:'medium'}) : 'Sin escaneo';
+let inicio, escaneo = '';
+let gps = null, consulta = 0;
+function enlaceGPS(g) {
+  if (!g) return 'Sin ubicación';
+  const a = document.createElement('a');
+  a.href = `https://www.google.com/maps?q=${g.lat},${g.lon}`;
+  a.target = '_blank'; a.rel = 'noopener';
+  a.textContent = `${g.lat}, ${g.lon} (±${g.precision} m)`;
+  return a;
+}
+function ubicar() {
+  const turno = ++consulta; // descarta respuestas de un formulario anterior
+  gps = null;
+  if (!navigator.geolocation) { $('gps').textContent = 'Este navegador no ofrece GPS'; return; }
+  $('gps').textContent = 'Buscando ubicación…';
+  navigator.geolocation.getCurrentPosition(async pos => {
+    if (turno !== consulta) return;
+    const c = pos.coords;
+    gps = {lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6), precision: Math.round(c.accuracy)};
+    $('gps').replaceChildren(enlaceGPS(gps));
+    try {
+      const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=es&lat=${gps.lat}&lon=${gps.lon}`);
+      const a = (await resp.json()).address || {};
+      if (turno !== consulta) return;
+      const sitio = a.village || a.hamlet || a.town || a.city || a.suburb || '';
+      $('lugar').value = [a.amenity || a.building, a.road, a.neighbourhood || a.suburb].filter(Boolean).join(', ');
+      $('localidad').value = [...new Set([sitio, a.city || a.county, a.state].filter(Boolean))].join(', ');
+      marcar();
+    } catch(e) {} // sin conexión quedan solo las coordenadas
+  }, () => {
+    if (turno === consulta) $('gps').textContent = 'No disponible. Activa la ubicación, permite el acceso y toca "Actualizar ubicación".';
+  }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+}
+function iniciar() {
+  $('lugar').value = $('localidad').value = '';
+  ubicar();
+  inicio = new Date().toISOString();
+  escaneo = '';
+  $('inicio').textContent = fecha(inicio);
+  $('escaneo').textContent = fecha(escaneo);
+}
+iniciar();
+$('ubicar').onclick = () => { $('lugar').value = $('localidad').value = ''; marcar(); ubicar(); };
+const COLUMNAS = ['Folio','Tipo','Inicio del formulario','Escaneo del folio','Lugar de captura','Localidad','GPS',...CAMPOS.map(c => c[1]),'QR','Acción'];
 
 // Sugiere el parentesco con el primer apellido y el sexo del adulto
 let parentescoManual = false;
@@ -192,6 +250,8 @@ async function leerFolio(imagen) {
   $('vista').src = imagen;
   $('vista').hidden = false;
   $('folio').value = '';
+  escaneo = '';
+  $('escaneo').textContent = fecha(escaneo);
   aviso('Leyendo el folio…');
   try {
     const lector = await Tesseract.createWorker('eng');
@@ -200,6 +260,8 @@ async function leerFolio(imagen) {
     await lector.terminate();
     const folio = data.text.replace(/\s+/g, '').toUpperCase();
     $('folio').value = folio;
+    escaneo = folio ? new Date().toISOString() : '';
+    $('escaneo').textContent = fecha(escaneo);
     aviso(folio ? `Folio leído: ${folio}. Revisa en especial O y 0, I y 1.` : 'No se leyó el folio. Ajusta el recuadro o escríbelo.');
     marcar();
   } catch(err) {
@@ -285,11 +347,18 @@ $('capturar').onclick = () => {
   const m = foto ? $('fija') : $('video');
   const W = foto ? m.naturalWidth : m.videoWidth, H = foto ? m.naturalHeight : m.videoHeight;
   if (!W || (!foto && !flujo)) return;
-  const w = W * caja.w / 100, h = H * caja.h / 100;
+  // Convierte el recuadro de pantalla a píxeles de la imagen
+  const bw = m.clientWidth, bh = m.clientHeight;
+  const zoom = (foto ? Math.min : Math.max)(bw / W, bh / H);
+  const x = (caja.x / 100 * bw - (bw - W * zoom) / 2) / zoom;
+  const y = (caja.y / 100 * bh - (bh - H * zoom) / 2) / zoom;
+  const w = caja.w / 100 * bw / zoom, h = caja.h / 100 * bh / zoom;
   const escala = Math.min(3, Math.max(1, 150 / h)); // agranda recortes pequeños
   const c = document.createElement('canvas');
   c.width = w * escala; c.height = h * escala;
-  c.getContext('2d').drawImage(m, W * caja.x / 100, H * caja.y / 100, w, h, 0, 0, c.width, c.height);
+  const ctx = c.getContext('2d');
+  ctx.filter = 'grayscale(1) contrast(1.4)';
+  ctx.drawImage(m, x, y, w, h, 0, 0, c.width, c.height);
   cerrarFolio();
   leerFolio(c.toDataURL('image/png'));
 };
@@ -297,6 +366,7 @@ $('cancelarFolio').onclick = cerrarFolio;
 $('dlgFolio').oncancel = e => { e.preventDefault(); cerrarFolio(); };
 
 function limpiar() {
+  iniciar();
   document.querySelectorAll('fieldset input').forEach(i => i.value = '');
   crudo.tutor = crudo.nino = '';
   parentescoManual = false;
@@ -317,7 +387,7 @@ $('guardar').onclick = () => {
   const folio = $('folio').value.trim().toUpperCase();
   if (!/^[A-Z0-9-]+$/.test(folio)) return aviso('Captura el folio con letras, números o guiones, sin espacios.');
   if (registros.some(x => String(x.folio).toUpperCase() === folio)) return aviso('Ese folio ya está registrado.');
-  const r = {folio, parentesco: $('parentesco').value};
+  const r = {folio, inicio, escaneo, gps, lugar: $('lugar').value.trim(), localidad: $('localidad').value.trim(), parentesco: $('parentesco').value};
   for (const p in PERSONAS) {
     if (!crudo[p]) return aviso(`Falta escanear el QR de ${PERSONAS[p]}.`);
     r[p] = {qr: crudo[p]};
@@ -333,7 +403,7 @@ $('guardar').onclick = () => {
 
 function celda(fila, contenido) {
   const td = fila.insertCell();
-  td.dataset.t = ['Folio','Tipo',...CAMPOS.map(c => c[1]),'QR','Acción'][td.cellIndex];
+  td.dataset.t = COLUMNAS[td.cellIndex];
   td.append(contenido);
 }
 function boton(texto, accion) {
@@ -364,8 +434,13 @@ function pintarLista() {
     const d = document.createElement('details');
     const cuerpo = nodo('div', '');
     cuerpo.className = 'detalle';
-    const dato = (t, v) => { const p = nodo('p', ''); p.append(nodo('b', t), nodo('span', v)); cuerpo.append(p); };
+    const dato = (t, v) => { const p = nodo('p', ''); p.append(nodo('b', t), nodo('span', '')); p.lastChild.append(v); cuerpo.append(p); };
     dato('Folio', r.folio);
+    dato('Inicio del formulario', r.inicio ? fecha(r.inicio) : 'Sin dato');
+    dato('Escaneo del folio', fecha(r.escaneo));
+    dato('Lugar de captura', r.lugar || 'Sin dato');
+    dato('Localidad', r.localidad || 'Sin dato');
+    dato('GPS', enlaceGPS(r.gps));
     for (const p in PERSONAS) {
       cuerpo.append(nodo('h3', p === 'tutor' ? r.parentesco : 'Niñ@'));
       CAMPOS.forEach(([k,t]) => dato(t, r[p][k]));
@@ -376,22 +451,27 @@ function pintarLista() {
     fin.append(boton('Eliminar registro', () => eliminar(r)));
     cuerpo.append(fin);
     const nombre = [r.tutor.nombres, r.tutor.paterno, r.tutor.materno].filter(Boolean).join(' ');
-    d.append(nodo('summary', nombre), cuerpo);
+    d.append(nodo('summary', `${r.folio} - ${nombre}`), cuerpo);
     $('lista').append(d);
   });
 }
 function pintar() {
   pintarLista();
-  $('cabeza').innerHTML = '<tr>' + ['Folio','Tipo',...CAMPOS.map(c => c[1]),'QR','Acción'].map(t => `<th>${t}</th>`).join('') + '</tr>';
+  $('cabeza').innerHTML = '<tr>' + COLUMNAS.map(t => `<th>${t}</th>`).join('') + '</tr>';
   $('cuerpo').textContent = '';
   if (!registros.length) {
-    $('cuerpo').innerHTML = '<tr><td colspan="12">Aún no hay registros. Escanea los dos QR y guarda.</td></tr>';
+    $('cuerpo').innerHTML = `<tr><td colspan="${COLUMNAS.length}">Aún no hay registros. Escanea los dos QR y guarda.</td></tr>`;
   }
   registros.forEach(r => {
     for (const p in PERSONAS) {
       const f = $('cuerpo').insertRow();
       celda(f, String(r.folio));
       celda(f, p === 'tutor' ? r.parentesco : 'Niñ@');
+      celda(f, r.inicio ? fecha(r.inicio) : 'Sin dato');
+      celda(f, fecha(r.escaneo));
+      celda(f, r.lugar || '');
+      celda(f, r.localidad || '');
+      celda(f, enlaceGPS(r.gps));
       CAMPOS.forEach(([k]) => celda(f, r[p][k]));
       celda(f, boton('Ver QR', () => {
         $('imagenQR').textContent = '';
