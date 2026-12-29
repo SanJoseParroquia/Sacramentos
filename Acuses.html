@@ -35,22 +35,24 @@ summary{cursor:pointer;padding:12px 0;font-weight:600}
 main{padding:10px}
 .par{grid-template-columns:1fr}
 fieldset .acciones>*{flex:1 1 100%}
-.tabla{background:none;border:0}
-table,tbody,tr,td{display:block;white-space:normal}
-thead{display:none}
-tr{background:var(--papel);border:1px solid var(--linea);border-radius:6px;margin-bottom:12px}
-td{display:flex;justify-content:space-between;gap:12px;border:0;border-bottom:1px solid var(--fondo);text-align:right;overflow-wrap:anywhere}
-td::before{content:attr(data-t);font-weight:600;text-align:left}
-td:empty{display:none}
 }
 .lleno{background:#fff6a8}
 button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;color:#fff;border-radius:4px}
-#caja i{position:absolute;width:36px;height:36px;display:flex;touch-action:none}
-#caja i::after{content:"";width:20px;height:20px;border-radius:50%;background:#ffd400;border:3px solid #000}
-[data-h=nw]{left:-3px;top:-3px;align-items:flex-start;justify-content:flex-start}
-[data-h=ne]{right:-3px;top:-3px;align-items:flex-start;justify-content:flex-end}
-[data-h=sw]{left:-3px;bottom:-3px;align-items:flex-end;justify-content:flex-start}
-[data-h=se]{right:-3px;bottom:-3px;align-items:flex-end;justify-content:flex-end}
+#caja i{position:absolute;width:30px;height:30px;display:flex;touch-action:none}
+#caja i::after{content:"";width:13px;height:13px;border:2px solid #ffd400;filter:drop-shadow(0 0 1px #000)}
+[data-h*=w]{left:-2px;justify-content:flex-start}
+[data-h*=e]{right:-2px;justify-content:flex-end}
+[data-h*=n]{top:-2px;align-items:flex-start}
+[data-h*=s]{bottom:-2px;align-items:flex-end}
+[data-h=n],[data-h=s]{left:calc(50% - 15px);justify-content:center}
+[data-h=e],[data-h=w]{top:calc(50% - 15px);align-items:center}
+#lista{display:none}
+#lista>details{background:var(--papel);border:1px solid var(--linea);border-radius:6px;margin-bottom:10px}
+#lista summary{padding:14px}
+#lista .detalle{padding:0 14px 14px}
+#lista p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:6px 0;border-bottom:1px solid var(--fondo);overflow-wrap:anywhere}
+#lista h3{margin:14px 0 4px}
+@media(max-width:700px){#lista{display:block}.tabla{display:none}}
 </style>
 </head>
 <body>
@@ -71,6 +73,7 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
   <button id="limpiar">Limpiar formulario</button>
 </div>
 <h2>Registros guardados</h2>
+<div id="lista"></div>
 <div class="tabla"><table><thead id="cabeza"></thead><tbody id="cuerpo"></tbody></table></div>
 </main>
 
@@ -78,12 +81,12 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 <dialog id="verQR"><div id="imagenQR"></div><p id="textoQR" style="word-break:break-all"></p><button onclick="verQR.close()">Cerrar</button></dialog>
 <div id="oculto" hidden></div>
 <dialog id="dlgFolio">
-  <p>Arrastra el recuadro para moverlo, o sus puntos para cambiar el tamaño.</p>
+  <p>Arrastra el recuadro para moverlo, o sus cuadros para cambiar el tamaño.</p>
   <div style="text-align:center">
     <div id="marco" style="position:relative;display:inline-block;overflow:hidden;line-height:0">
       <video id="video" autoplay playsinline muted style="max-width:100%;max-height:45vh"></video>
       <img id="fija" alt="Foto por recortar" style="max-width:100%;max-height:45vh" hidden>
-      <div id="caja" style="position:absolute;border:3px solid #ffd400;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:move"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
+      <div id="caja" style="position:absolute;border:2px dashed #ffd400;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:move"><i data-h="n"></i><i data-h="s"></i><i data-h="e"></i><i data-h="w"></i><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
     </div>
   </div>
   <div class="acciones"><button class="principal" id="capturar">Leer folio</button><button id="cancelarFolio">Cancelar</button></div>
@@ -338,7 +341,47 @@ function boton(texto, accion) {
   b.textContent = texto; b.onclick = accion;
   return b;
 }
+function mostrarQR(texto) {
+  $('imagenQR').textContent = '';
+  new QRCode($('imagenQR'), {text: texto, width:240, height:240, correctLevel: QRCode.CorrectLevel.M});
+  $('textoQR').textContent = texto;
+  $('verQR').showModal();
+}
+function eliminar(r) {
+  if (!confirm('¿Eliminar al tutor y al niñ@ de este folio?')) return;
+  registros = registros.filter(x => x !== r);
+  persistir(); pintar();
+}
+function nodo(tipo, texto) {
+  const n = document.createElement(tipo);
+  n.textContent = texto;
+  return n;
+}
+function pintarLista() {
+  $('lista').textContent = '';
+  if (!registros.length) $('lista').append(nodo('p', 'Aún no hay registros.'));
+  registros.forEach(r => {
+    const d = document.createElement('details');
+    const cuerpo = nodo('div', '');
+    cuerpo.className = 'detalle';
+    const dato = (t, v) => { const p = nodo('p', ''); p.append(nodo('b', t), nodo('span', v)); cuerpo.append(p); };
+    dato('Folio', r.folio);
+    for (const p in PERSONAS) {
+      cuerpo.append(nodo('h3', p === 'tutor' ? r.parentesco : 'Niñ@'));
+      CAMPOS.forEach(([k,t]) => dato(t, r[p][k]));
+      cuerpo.append(boton('Ver QR', () => mostrarQR(r[p].qr)));
+    }
+    const fin = nodo('div', '');
+    fin.className = 'acciones';
+    fin.append(boton('Eliminar registro', () => eliminar(r)));
+    cuerpo.append(fin);
+    const nombre = [r.tutor.nombres, r.tutor.paterno, r.tutor.materno].filter(Boolean).join(' ');
+    d.append(nodo('summary', nombre), cuerpo);
+    $('lista').append(d);
+  });
+}
 function pintar() {
+  pintarLista();
   $('cabeza').innerHTML = '<tr>' + ['Folio','Tipo',...CAMPOS.map(c => c[1]),'QR','Acción'].map(t => `<th>${t}</th>`).join('') + '</tr>';
   $('cuerpo').textContent = '';
   if (!registros.length) {
