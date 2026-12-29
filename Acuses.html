@@ -59,6 +59,7 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 #video{object-fit:cover}
 #fija{object-fit:contain}
 #video[hidden],#fija[hidden]{display:none}
+#lugar,#localidad{font-weight:700}
 </style>
 </head>
 <body>
@@ -67,10 +68,9 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 <p>Escanea el QR de la CURP de cada persona. Puedes usar la cámara, una foto o un lector USB.</p>
 <section class="folio">
   <p>Inicio del formulario: <b id="inicio"></b></p>
-  <label>Lugar de captura<input id="lugar" readonly placeholder="Se llena con el GPS"></label>
-  <label>Localidad<input id="localidad" readonly placeholder="Se llena con el GPS"></label>
+  <p>Lugar de captura: <output id="lugar"></output></p>
+  <p>Localidad: <output id="localidad"></output></p>
   <p>GPS: <span id="gps">Buscando ubicación…</span></p>
-  <button type="button" id="ubicar">Actualizar ubicación</button>
   <p><small>La localidad se consulta en OpenStreetMap (© colaboradores de OpenStreetMap).</small></p>
   <label for="folio">Folio</label>
   <input id="folio" autocapitalize="characters" autocomplete="off" placeholder="Escríbelo o toma una foto">
@@ -164,7 +164,7 @@ function ubicar() {
       marcar();
     } catch(e) {} // sin conexión quedan solo las coordenadas
   }, () => {
-    if (turno === consulta) $('gps').textContent = 'No disponible. Activa la ubicación, permite el acceso y toca "Actualizar ubicación".';
+    if (turno === consulta) $('gps').textContent = 'No disponible. Activa la ubicación, permite el acceso y vuelve a cargar la página.';
   }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
 }
 function iniciar() {
@@ -176,7 +176,6 @@ function iniciar() {
   $('escaneo').textContent = fecha(escaneo);
 }
 iniciar();
-$('ubicar').onclick = () => { $('lugar').value = $('localidad').value = ''; marcar(); ubicar(); };
 const COLUMNAS = ['Folio','Tipo','Inicio del formulario','Escaneo del folio','Lugar de captura','Localidad','GPS',...CAMPOS.map(c => c[1]),'QR','Acción'];
 
 // Sugiere el parentesco con el primer apellido y el sexo del adulto
