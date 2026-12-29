@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registro de tutor y niñ@ por QR de CURP</title>
+<style>
+:root{--fondo:#eef3f2;--papel:#fff;--tinta:#17302d;--linea:#b9cac6;--tutor:#1f5c73;--nino:#a3346b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.4 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:16px}
+h1{font-size:1.6rem}
+.par{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+fieldset{background:var(--papel);border:1px solid var(--linea);border-top:6px solid var(--c);border-radius:6px;margin:0;min-width:0}
+legend{font-weight:700;color:var(--c);background:var(--papel);padding:0 8px}
+label{display:block;font-size:.85rem;margin-top:8px}
+input,select{width:100%;padding:8px;font:inherit;border:1px solid var(--linea);border-radius:4px}
+button{font:inherit;padding:9px 14px;border:1px solid var(--tinta);border-radius:4px;background:var(--papel);color:var(--tinta);cursor:pointer}
+.principal{background:var(--tinta);color:#fff}
+.acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#aviso{min-height:1.4em;font-weight:600}
+.tabla{overflow-x:auto;background:var(--papel);border:1px solid var(--linea)}
+table{border-collapse:collapse;width:100%;font-size:.85rem;white-space:nowrap}
+th,td{border:1px solid var(--linea);padding:6px 8px;text-align:left}
+dialog{width:min(420px,94vw);border:1px solid var(--linea);border-radius:8px}
+input,select,button{min-height:46px}
+input[type=file]{font-size:.85rem}
+summary{cursor:pointer;padding:12px 0;font-weight:600}
+.folio{background:var(--papel);border:1px solid var(--linea);border-radius:6px;padding:12px;margin-bottom:16px}
+#folio{font-size:1.5rem;font-weight:700}
+#vista{max-width:100%;max-height:140px;margin-top:8px}
+.barra{position:sticky;bottom:0;background:var(--fondo);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+.barra button{flex:1}
+@media(max-width:700px){
+main{padding:10px}
+.par{grid-template-columns:1fr}
+fieldset .acciones>*{flex:1 1 100%}
+.tabla{background:none;border:0}
+table,tbody,tr,td{display:block;white-space:normal}
+thead{display:none}
+tr{background:var(--papel);border:1px solid var(--linea);border-radius:6px;margin-bottom:12px}
+td{display:flex;justify-content:space-between;gap:12px;border:0;border-bottom:1px solid var(--fondo);text-align:right;overflow-wrap:anywhere}
+td::before{content:attr(data-t);font-weight:600;text-align:left}
+td:empty{display:none}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Registro de tutor y niñ@</h1>
+<p>Escanea el QR de la CURP de cada persona. Puedes usar la cámara, una foto o un lector USB.</p>
+<section class="folio">
+  <label for="folio">Folio</label>
+  <input id="folio" inputmode="numeric" autocomplete="off" placeholder="Escríbelo o toma una foto">
+  <div class="acciones"><button type="button" class="principal" id="camFolio">Escanear folio con cámara</button></div>
+  <label>O sube una foto del folio<input type="file" id="fotoFolio" accept="image/*"></label>
+  <img id="vista" alt="Foto del folio" hidden>
+</section>
+<div class="par" id="par"></div>
+<p id="aviso" role="status"></p>
+<div class="acciones barra">
+  <button class="principal" id="guardar">Guardar registro</button>
+  <button id="limpiar">Limpiar formulario</button>
+</div>
+<h2>Registros guardados</h2>
+<div class="tabla"><table><thead id="cabeza"></thead><tbody id="cuerpo"></tbody></table></div>
+</main>
+
+<dialog id="camara"><div id="lector"></div><button id="cerrarCam">Cerrar cámara</button></dialog>
+<dialog id="verQR"><div id="imagenQR"></div><p id="textoQR" style="word-break:break-all"></p><button onclick="verQR.close()">Cerrar</button></dialog>
+<div id="oculto" hidden></div>
+<dialog id="dlgFolio">
+  <p>Coloca el número dentro del recuadro.</p>
+  <div style="position:relative">
+    <video id="video" autoplay playsinline muted style="width:100%;display:block"></video>
+    <div style="position:absolute;left:10%;top:35%;width:80%;height:30%;border:3px solid #ffd400;pointer-events:none"></div>
+  </div>
+  <div class="acciones"><button class="principal" id="capturar">Leer número</button><button id="cancelarFolio">Cancelar</button></div>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const CAMPOS = [['curp','CURP'],['paterno','Apellido paterno'],['materno','Apellido materno'],['nombres','Nombre(s)'],['sexo','Sexo'],['nacimiento','Fecha de nacimiento'],['entidad','Entidad de nacimiento'],['clave','Clave / código final']];
+const PERSONAS = {tutor:'Padre, madre o tutor', nino:'Niñ@'};
+const CLAVE_DB = 'registrosQR';
+const $ = id => document.getElementById(id);
+const crudo = {tutor:'', nino:''};
+let registros = [], camara = null;
+try { registros = JSON.parse(localStorage.getItem(CLAVE_DB)) || []; } catch(e) {}
+
+for (const [p, titulo] of Object.entries(PERSONAS)) {
+  $('par').insertAdjacentHTML('beforeend', `
+  <fieldset style="--c:var(--${p})"><legend>${titulo}</legend>
+    ${p === 'tutor' ? '<label>Parentesco<select id="parentesco"><option>Madre</option><option>Padre</option><option>Tutor</option></select></label>' : ''}
+    <div class="acciones">
+      <button type="button" data-cam="${p}">Escanear con cámara</button>
+      <label>O sube una foto del QR<input type="file" accept="image/*" data-foto="${p}"></label>
+    </div>
+    <label>Lector USB o texto del QR (termina con Enter)<input id="${p}-qr" autocomplete="off"></label>
+    <details id="${p}-datos"><summary>Ver y editar datos</summary>
+    ${CAMPOS.map(([k,t]) => `<label>${t}<input id="${p}-${k}" autocomplete="off"></label>`).join('')}
+    </details>
+  </fieldset>`);
+}
+
+const aviso = t => $('aviso').textContent = t;
+
+// Sugiere el parentesco con el primer apellido y el sexo del adulto
+let parentescoManual = false;
+const normal = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+function inferirParentesco() {
+  if (parentescoManual) return;
+  const v = id => normal($(id).value);
+  const apellido = v('tutor-paterno'), sexo = v('tutor-sexo');
+  let r = 'Tutor';
+  if (apellido && sexo === 'HOMBRE' && apellido === v('nino-paterno')) r = 'Padre';
+  if (apellido && sexo === 'MUJER' && apellido === v('nino-materno')) r = 'Madre';
+  $('parentesco').value = r;
+}
+$('parentesco').value = 'Tutor';
+$('parentesco').onchange = () => parentescoManual = true;
+$('par').addEventListener('input', e => {
+  if (/-(paterno|materno|sexo)$/.test(e.target.id)) inferirParentesco();
+});
+
+// Formato: CURP|(anterior)|paterno|materno|nombres|sexo|fecha|entidad|clave|
+function leer(p, texto) {
+  const d = texto.trim().split('|').map(s => s.trim());
+  const s = d.findIndex(x => /^(HOMBRE|MUJER|NO BINARIO)$/i.test(x));
+  if (s < 4 || d[0].length !== 18) {
+    aviso(`El QR de ${PERSONAS[p]} no tiene el formato de CURP esperado. Vuelve a escanearlo.`);
+    return;
+  }
+  const v = [d[0].toUpperCase(), d[s-3], d[s-2], d[s-1], d[s], d[s+1], d[s+2], d[s+3]];
+  CAMPOS.forEach(([k], i) => $(`${p}-${k}`).value = v[i] || '');
+  crudo[p] = texto.trim();
+  $(`${p}-datos`).open = true;
+  parentescoManual = false;
+  inferirParentesco();
+  $(`${p}-qr`).value = crudo[p];
+  aviso(`QR de ${PERSONAS[p]} capturado. Revisa los datos.`);
+}
+
+async function cerrarCamara() {
+  const c = camara; camara = null;
+  $('camara').close();
+  if (c) try { await c.stop(); c.clear(); } catch(e) {}
+}
+
+document.querySelectorAll('[data-cam]').forEach(b => b.onclick = async () => {
+  const p = b.dataset.cam;
+  $('camara').showModal();
+  camara = new Html5Qrcode('lector');
+  try {
+    await camara.start({facingMode:'environment'}, {fps:10, qrbox:250},
+      texto => { if (camara) { cerrarCamara(); leer(p, texto); } });
+  } catch(e) {
+    cerrarCamara();
+    aviso('No se pudo abrir la cámara. Revisa el permiso o sube una foto del QR.');
+  }
+});
+$('cerrarCam').onclick = cerrarCamara;
+$('camara').oncancel = e => { e.preventDefault(); cerrarCamara(); };
+
+document.querySelectorAll('[data-foto]').forEach(i => i.onchange = async () => {
+  if (!i.files[0]) return;
+  try { leer(i.dataset.foto, await new Html5Qrcode('oculto').scanFile(i.files[0], false)); }
+  catch(e) { aviso('No se encontró un QR en la foto. Toma otra más cercana y con buena luz.'); }
+  i.value = '';
+});
+
+for (const p in PERSONAS) $(`${p}-qr`).onkeydown = e => { if (e.key === 'Enter') leer(p, e.target.value); };
+
+async function leerFolio(imagen) {
+  $('vista').src = imagen;
+  $('vista').hidden = false;
+  $('folio').value = '';
+  aviso('Leyendo el folio…');
+  try {
+    const lector = await Tesseract.createWorker('eng');
+    await lector.setParameters({tessedit_char_whitelist:'0123456789'});
+    const {data} = await lector.recognize(imagen);
+    await lector.terminate();
+    const numero = (data.text.match(/\d+/g) || []).sort((a,b) => b.length - a.length)[0];
+    $('folio').value = numero || '';
+    aviso(numero ? `Folio leído: ${numero}. Compáralo con la imagen y corrígelo si hace falta.` : 'No se leyó ningún número. Inténtalo de nuevo o escríbelo.');
+  } catch(err) {
+    aviso('No se pudo leer la imagen. Revisa tu conexión o escribe el folio.');
+  }
+}
+
+$('fotoFolio').onchange = e => {
+  const foto = e.target.files[0];
+  if (foto) leerFolio(URL.createObjectURL(foto));
+  e.target.value = '';
+};
+
+let flujo = null;
+function cerrarFolio() {
+  if (flujo) flujo.getTracks().forEach(t => t.stop());
+  flujo = null;
+  $('dlgFolio').close();
+}
+$('camFolio').onclick = async () => {
+  $('dlgFolio').showModal();
+  try {
+    const nuevo = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:1920}}});
+    if (!$('dlgFolio').open) return nuevo.getTracks().forEach(t => t.stop());
+    flujo = nuevo;
+    $('video').srcObject = flujo;
+  } catch(e) {
+    cerrarFolio();
+    aviso('No se pudo abrir la cámara. Revisa el permiso o sube una foto.');
+  }
+};
+$('capturar').onclick = () => {
+  const v = $('video');
+  if (!flujo || !v.videoWidth) return;
+  // Recorta la zona del recuadro amarillo
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth * .8;
+  c.height = v.videoHeight * .3;
+  c.getContext('2d').drawImage(v, v.videoWidth * .1, v.videoHeight * .35, c.width, c.height, 0, 0, c.width, c.height);
+  cerrarFolio();
+  leerFolio(c.toDataURL('image/png'));
+};
+$('cancelarFolio').onclick = cerrarFolio;
+$('dlgFolio').oncancel = e => { e.preventDefault(); cerrarFolio(); };
+
+function limpiar() {
+  document.querySelectorAll('fieldset input').forEach(i => i.value = '');
+  crudo.tutor = crudo.nino = '';
+  parentescoManual = false;
+  $('parentesco').value = 'Tutor';
+  $('folio').value = ''; $('vista').hidden = true;
+  document.querySelectorAll('details').forEach(d => d.open = false);
+}
+$('limpiar').onclick = () => { limpiar(); aviso(''); };
+
+function persistir() {
+  try { localStorage.setItem(CLAVE_DB, JSON.stringify(registros)); return true; }
+  catch(e) { return false; }
+}
+
+$('guardar').onclick = () => {
+  const folio = $('folio').value.trim();
+  if (!/^\d+$/.test(folio)) return aviso('Captura el folio usando solo números.');
+  if (registros.some(x => String(x.folio) === folio)) return aviso('Ese folio ya está registrado.');
+  const r = {folio, parentesco: $('parentesco').value};
+  for (const p in PERSONAS) {
+    if (!crudo[p]) return aviso(`Falta escanear el QR de ${PERSONAS[p]}.`);
+    r[p] = {qr: crudo[p]};
+    CAMPOS.forEach(([k]) => r[p][k] = $(`${p}-${k}`).value.trim());
+  }
+  if (r.tutor.curp === r.nino.curp) return aviso('Los dos QR son de la misma persona.');
+  if (registros.some(x => x.nino.curp === r.nino.curp)) return aviso('Este niñ@ ya está registrado.');
+  registros.push(r);
+  const ok = persistir();
+  limpiar(); pintar();
+  aviso(ok ? 'Registro guardado.' : 'Registro añadido, pero el navegador no permitió guardarlo. Se perderá al cerrar.');
+};
+
+function celda(fila, contenido) {
+  const td = fila.insertCell();
+  td.dataset.t = ['Folio','Tipo',...CAMPOS.map(c => c[1]),'QR','Acción'][td.cellIndex];
+  td.append(contenido);
+}
+function boton(texto, accion) {
+  const b = document.createElement('button');
+  b.textContent = texto; b.onclick = accion;
+  return b;
+}
+function pintar() {
+  $('cabeza').innerHTML = '<tr>' + ['Folio','Tipo',...CAMPOS.map(c => c[1]),'QR','Acción'].map(t => `<th>${t}</th>`).join('') + '</tr>';
+  $('cuerpo').textContent = '';
+  if (!registros.length) {
+    $('cuerpo').innerHTML = '<tr><td colspan="12">Aún no hay registros. Escanea los dos QR y guarda.</td></tr>';
+  }
+  registros.forEach(r => {
+    for (const p in PERSONAS) {
+      const f = $('cuerpo').insertRow();
+      celda(f, String(r.folio));
+      celda(f, p === 'tutor' ? r.parentesco : 'Niñ@');
+      CAMPOS.forEach(([k]) => celda(f, r[p][k]));
+      celda(f, boton('Ver QR', () => {
+        $('imagenQR').textContent = '';
+        new QRCode($('imagenQR'), {text: r[p].qr, width:240, height:240, correctLevel: QRCode.CorrectLevel.M});
+        $('textoQR').textContent = r[p].qr;
+        $('verQR').showModal();
+      }));
+      celda(f, p === 'tutor' ? boton('Eliminar par', () => {
+        if (!confirm('¿Eliminar al tutor y al niñ@ de este folio?')) return;
+        registros = registros.filter(x => x !== r);
+        persistir(); pintar();
+      }) : '');
+    }
+  });
+}
+pintar();
+</script>
+</body>
+</html>
