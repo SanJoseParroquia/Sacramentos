@@ -51,7 +51,7 @@ td:empty{display:none}
 <p>Escanea el QR de la CURP de cada persona. Puedes usar la cámara, una foto o un lector USB.</p>
 <section class="folio">
   <label for="folio">Folio</label>
-  <input id="folio" inputmode="numeric" autocomplete="off" placeholder="Escríbelo o toma una foto">
+  <input id="folio" autocapitalize="characters" autocomplete="off" placeholder="Escríbelo o toma una foto">
   <div class="acciones"><button type="button" class="principal" id="camFolio">Escanear folio con cámara</button></div>
   <label>O sube una foto del folio<input type="file" id="fotoFolio" accept="image/*"></label>
   <img id="vista" alt="Foto del folio" hidden>
@@ -70,12 +70,17 @@ td:empty{display:none}
 <dialog id="verQR"><div id="imagenQR"></div><p id="textoQR" style="word-break:break-all"></p><button onclick="verQR.close()">Cerrar</button></dialog>
 <div id="oculto" hidden></div>
 <dialog id="dlgFolio">
-  <p>Coloca el número dentro del recuadro.</p>
-  <div style="position:relative">
-    <video id="video" autoplay playsinline muted style="width:100%;display:block"></video>
-    <div style="position:absolute;left:10%;top:35%;width:80%;height:30%;border:3px solid #ffd400;pointer-events:none"></div>
+  <p>Arrastra el recuadro sobre el folio y ajusta su tamaño.</p>
+  <div style="text-align:center">
+    <div id="marco" style="position:relative;display:inline-block;overflow:hidden;line-height:0">
+      <video id="video" autoplay playsinline muted style="max-width:100%;max-height:45vh"></video>
+      <img id="fija" alt="Foto por recortar" style="max-width:100%;max-height:45vh" hidden>
+      <div id="caja" style="position:absolute;border:3px solid #ffd400;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:move"></div>
+    </div>
   </div>
-  <div class="acciones"><button class="principal" id="capturar">Leer número</button><button id="cancelarFolio">Cancelar</button></div>
+  <label>Ancho del recuadro<input type="range" id="ancho" min="10" max="100" value="80"></label>
+  <label>Alto del recuadro<input type="range" id="alto" min="5" max="100" value="20"></label>
+  <div class="acciones"><button class="principal" id="capturar">Leer folio</button><button id="cancelarFolio">Cancelar</button></div>
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
@@ -180,34 +185,62 @@ async function leerFolio(imagen) {
   aviso('Leyendo el folio…');
   try {
     const lector = await Tesseract.createWorker('eng');
-    await lector.setParameters({tessedit_char_whitelist:'0123456789'});
+    await lector.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', tessedit_pageseg_mode:'7'});
     const {data} = await lector.recognize(imagen);
     await lector.terminate();
-    const numero = (data.text.match(/\d+/g) || []).sort((a,b) => b.length - a.length)[0];
-    $('folio').value = numero || '';
-    aviso(numero ? `Folio leído: ${numero}. Compáralo con la imagen y corrígelo si hace falta.` : 'No se leyó ningún número. Inténtalo de nuevo o escríbelo.');
+    const folio = data.text.replace(/\s+/g, '').toUpperCase();
+    $('folio').value = folio;
+    aviso(folio ? `Folio leído: ${folio}. Revisa en especial O y 0, I y 1.` : 'No se leyó el folio. Ajusta el recuadro o escríbelo.');
   } catch(err) {
     aviso('No se pudo leer la imagen. Revisa tu conexión o escribe el folio.');
   }
 }
 
-$('fotoFolio').onchange = e => {
-  const foto = e.target.files[0];
-  if (foto) leerFolio(URL.createObjectURL(foto));
-  e.target.value = '';
+// Posición y tamaño del recuadro, en porcentaje de la imagen
+const caja = {x:10, y:40};
+let flujo = null, arrastre = null;
+function dibujarCaja() {
+  const w = +$('ancho').value, h = +$('alto').value;
+  caja.x = Math.min(Math.max(caja.x, 0), 100 - w);
+  caja.y = Math.min(Math.max(caja.y, 0), 100 - h);
+  Object.assign($('caja').style, {left:caja.x+'%', top:caja.y+'%', width:w+'%', height:h+'%'});
+}
+$('ancho').oninput = $('alto').oninput = dibujarCaja;
+$('caja').onpointerdown = e => {
+  arrastre = {x:e.clientX, y:e.clientY, cx:caja.x, cy:caja.y};
+  $('caja').setPointerCapture(e.pointerId);
 };
+$('caja').onpointermove = e => {
+  if (!arrastre) return;
+  const r = $('marco').getBoundingClientRect();
+  caja.x = arrastre.cx + (e.clientX - arrastre.x) / r.width * 100;
+  caja.y = arrastre.cy + (e.clientY - arrastre.y) / r.height * 100;
+  dibujarCaja();
+};
+$('caja').onpointerup = $('caja').onpointercancel = () => arrastre = null;
 
-let flujo = null;
+function abrirRecorte(esFoto) {
+  $('video').hidden = esFoto;
+  $('fija').hidden = !esFoto;
+  dibujarCaja();
+  $('dlgFolio').showModal();
+}
 function cerrarFolio() {
   if (flujo) flujo.getTracks().forEach(t => t.stop());
   flujo = null;
+  $('video').srcObject = null;
   $('dlgFolio').close();
 }
+$('fotoFolio').onchange = e => {
+  const foto = e.target.files[0];
+  if (foto) { $('fija').src = URL.createObjectURL(foto); abrirRecorte(true); }
+  e.target.value = '';
+};
 $('camFolio').onclick = async () => {
-  $('dlgFolio').showModal();
+  abrirRecorte(false);
   try {
     const nuevo = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:1920}}});
-    if (!$('dlgFolio').open) return nuevo.getTracks().forEach(t => t.stop());
+    if (!$('dlgFolio').open || $('video').hidden) return nuevo.getTracks().forEach(t => t.stop());
     flujo = nuevo;
     $('video').srcObject = flujo;
   } catch(e) {
@@ -216,13 +249,15 @@ $('camFolio').onclick = async () => {
   }
 };
 $('capturar').onclick = () => {
-  const v = $('video');
-  if (!flujo || !v.videoWidth) return;
-  // Recorta la zona del recuadro amarillo
+  const foto = !$('fija').hidden;
+  const m = foto ? $('fija') : $('video');
+  const W = foto ? m.naturalWidth : m.videoWidth, H = foto ? m.naturalHeight : m.videoHeight;
+  if (!W || (!foto && !flujo)) return;
+  const w = W * $('ancho').value / 100, h = H * $('alto').value / 100;
+  const escala = Math.min(3, Math.max(1, 150 / h)); // agranda recortes pequeños
   const c = document.createElement('canvas');
-  c.width = v.videoWidth * .8;
-  c.height = v.videoHeight * .3;
-  c.getContext('2d').drawImage(v, v.videoWidth * .1, v.videoHeight * .35, c.width, c.height, 0, 0, c.width, c.height);
+  c.width = w * escala; c.height = h * escala;
+  c.getContext('2d').drawImage(m, W * caja.x / 100, H * caja.y / 100, w, h, 0, 0, c.width, c.height);
   cerrarFolio();
   leerFolio(c.toDataURL('image/png'));
 };
@@ -245,9 +280,9 @@ function persistir() {
 }
 
 $('guardar').onclick = () => {
-  const folio = $('folio').value.trim();
-  if (!/^\d+$/.test(folio)) return aviso('Captura el folio usando solo números.');
-  if (registros.some(x => String(x.folio) === folio)) return aviso('Ese folio ya está registrado.');
+  const folio = $('folio').value.trim().toUpperCase();
+  if (!/^[A-Z0-9-]+$/.test(folio)) return aviso('Captura el folio con letras, números o guiones, sin espacios.');
+  if (registros.some(x => String(x.folio).toUpperCase() === folio)) return aviso('Ese folio ya está registrado.');
   const r = {folio, parentesco: $('parentesco').value};
   for (const p in PERSONAS) {
     if (!crudo[p]) return aviso(`Falta escanear el QR de ${PERSONAS[p]}.`);
