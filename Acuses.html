@@ -17,6 +17,7 @@ label{display:block;font-size:.85rem;margin-top:8px}
 input,select{width:100%;padding:8px;font:inherit;border:1px solid var(--linea);border-radius:4px}
 button{font:inherit;padding:9px 14px;border:1px solid var(--tinta);border-radius:4px;background:var(--papel);color:var(--tinta);cursor:pointer}
 .principal{background:var(--tinta);color:#fff}
+[hidden]{display:none!important}
 .acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 #aviso{min-height:1.4em;font-weight:600}
 .tabla{overflow-x:auto;background:var(--papel);border:1px solid var(--linea)}
@@ -64,6 +65,15 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 #pestanas button{flex:none;border-radius:8px 8px 0 0}
 #pestanas button.activa{background:var(--tinta);color:#fff}
 #par{display:block}
+.opciones{display:flex;gap:6px;border-bottom:3px solid var(--tinta);margin:12px 0 8px}
+.opciones button{flex:1;padding:6px;font-size:.85rem;border-radius:4px 4px 0 0}
+.opciones button.activa{background:#0a5596;border-color:#0a5596;color:#fff}
+.boton{display:inline-block;margin:8px 0;padding:11px 14px;border:1px solid var(--tinta);border-radius:4px;background:var(--papel);font-size:1rem;cursor:pointer}
+.boton:has(.usado){background:#2e7d52;color:#fff}
+#aviso,#pregunta{background:#fff176;color:#000;text-transform:uppercase;font-weight:700;border:0;box-shadow:0 4px 14px #0006}
+#aviso{position:fixed;z-index:20;top:8px;left:8px;right:8px;max-width:640px;margin:auto;padding:14px;cursor:pointer}
+#aviso:empty{display:none}
+#pregunta p{white-space:pre-line}
 </style>
 </head>
 <body>
@@ -72,14 +82,18 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 <p>Escanea el QR de la CURP de cada persona. Puedes usar la cámara, una foto o un lector USB.</p>
 <section class="folio">
   <p>Inicio del formulario: <b id="inicio"></b></p>
+  <div hidden>
   <p>Lugar de captura: <output id="lugar"></output></p>
   <p>Localidad: <output id="localidad"></output></p>
   <p>GPS: <span id="gps">Buscando ubicación…</span></p>
-  <p><small>La localidad se consulta en OpenStreetMap (© colaboradores de OpenStreetMap).</small></p>
+  </div>
+  <div data-grupo>
+  <div class="opciones"><button type="button" data-op="0" class="activa">ESCANEAR FOLIO</button><button type="button" data-op="1">SUBIR FOLIO</button></div>
   <label for="folio">Folio</label>
   <input id="folio" autocapitalize="characters" autocomplete="off" placeholder="Escríbelo o toma una foto">
-  <div class="acciones"><button type="button" class="principal" id="camFolio">Escanear folio con cámara</button></div>
-  <label>O sube una foto del folio<input type="file" id="fotoFolio" accept="image/*"></label>
+  <div data-panel="0" class="acciones"><button type="button" class="principal" id="camFolio">Escanear folio con cámara</button></div>
+  <div data-panel="1" hidden><label class="boton">Elegir foto del folio<input type="file" id="fotoFolio" accept="image/*" hidden></label></div>
+  </div>
   <img id="vista" alt="Foto del folio" hidden>
   <p>Escaneo del folio: <b id="escaneo">Sin escaneo</b></p>
 </section>
@@ -93,9 +107,11 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 <h2>Registros guardados</h2>
 <div id="lista"></div>
 <div class="tabla"><table><thead id="cabeza"></thead><tbody id="cuerpo"></tbody></table></div>
+<p><small>Localidades: © colaboradores de OpenStreetMap</small></p>
 </main>
 
 <dialog id="camara"><div id="lector"></div><button id="cerrarCam">Cerrar cámara</button></dialog>
+<dialog id="pregunta"><p id="preguntaTexto"></p><div class="acciones"><button class="principal" id="si">Aceptar</button><button id="no">Cancelar</button></div></dialog>
 <dialog id="verQR"><div id="imagenQR"></div><p id="textoQR" style="word-break:break-all"></p><button onclick="verQR.close()">Cerrar</button></dialog>
 <div id="oculto" hidden></div>
 <dialog id="dlgFolio">
@@ -124,6 +140,24 @@ let registros = [], camara = null;
 try { registros = JSON.parse(localStorage.getItem(CLAVE_DB)) || []; } catch(e) {}
 
 const aviso = t => $('aviso').textContent = t;
+$('aviso').onclick = () => aviso('');
+function preguntar(texto) {
+  $('preguntaTexto').textContent = texto;
+  $('pregunta').showModal();
+  return new Promise(resolver => {
+    const fin = r => { $('pregunta').close(); resolver(r); };
+    $('si').onclick = () => fin(true);
+    $('no').onclick = () => fin(false);
+    $('pregunta').oncancel = e => { e.preventDefault(); fin(false); };
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-op]');
+  if (!b) return;
+  const grupo = b.closest('[data-grupo]');
+  grupo.querySelectorAll('[data-op]').forEach(x => x.classList.toggle('activa', x === b));
+  grupo.querySelectorAll('[data-panel]').forEach(x => x.hidden = x.dataset.panel !== b.dataset.op);
+});
 const fecha = iso => iso ? new Date(iso).toLocaleString('es-MX', {dateStyle:'short', timeStyle:'medium'}) : 'Sin escaneo';
 let inicio, escaneo = '';
 let gps = null, consulta = 0;
@@ -226,11 +260,12 @@ function crear(p) {
   $('par').insertAdjacentHTML('beforeend', `
   <fieldset id="ficha-${p}" style="--c:var(--${tutor ? 'tutor' : 'nino'})">
     <label>Parentesco<select id="${p}-par">${opciones}</select></label>
-    <div class="acciones">
-      <button type="button" id="${p}-cam">Escanear con cámara</button>
-      <label>O sube una foto del QR<input type="file" accept="image/*" id="${p}-foto"></label>
+    <div data-grupo>
+    <div class="opciones"><button type="button" data-op="0" class="activa">ESCANEAR</button><button type="button" data-op="1">SUBIR FOTO</button><button type="button" data-op="2">LECTOR USB</button></div>
+    <div data-panel="0" class="acciones"><button type="button" id="${p}-cam">Escanear con cámara</button></div>
+    <div data-panel="1" hidden><label class="boton">Elegir foto del QR<input type="file" accept="image/*" id="${p}-foto" hidden></label></div>
+    <div data-panel="2" hidden><label>Lector USB o texto del QR (termina con Enter)<input id="${p}-qr" autocomplete="off"></label></div>
     </div>
-    <label>Lector USB o texto del QR (termina con Enter)<input id="${p}-qr" autocomplete="off"></label>
     <details id="${p}-datos"><summary>Ver y editar datos</summary>
     ${CAMPOS.map(([k,t]) => `<label>${t}<input id="${p}-${k}" autocomplete="off"></label>`).join('')}
     </details>
@@ -250,8 +285,8 @@ function crear(p) {
     catch(err) { aviso('No se encontró un QR en la foto. Toma otra más cercana y con buena luz.'); }
     i.value = '';
   };
-  if (!tutor) $(`${p}-quitar`).onclick = () => {
-    if (crudo[p] && !confirm('¿Quitar a este menor?')) return;
+  if (!tutor) $(`${p}-quitar`).onclick = async () => {
+    if (crudo[p] && !await preguntar('¿Quitar a este menor?')) return;
     delete PERSONAS[p]; delete crudo[p];
     $(`ficha-${p}`).remove();
     mostrar('tutor'); inferir();
@@ -311,7 +346,11 @@ async function leerFolio(imagen) {
   try {
     const lector = await Tesseract.createWorker('eng');
     await lector.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-', tessedit_pageseg_mode:'7'});
-    const {data} = await lector.recognize(imagen);
+    let {data} = await lector.recognize(imagen);
+    if (!data.text.trim()) { // segundo intento sin suponer una sola línea
+      await lector.setParameters({tessedit_pageseg_mode:'6'});
+      ({data} = await lector.recognize(imagen));
+    }
     await lector.terminate();
     const folio = data.text.replace(/\s+/g, '').toUpperCase();
     $('folio').value = folio;
@@ -407,7 +446,8 @@ $('capturar').onclick = () => {
   const x = (caja.x / 100 * bw - (bw - W * zoom) / 2) / zoom;
   const y = (caja.y / 100 * bh - (bh - H * zoom) / 2) / zoom;
   const w = caja.w / 100 * bw / zoom, h = caja.h / 100 * bh / zoom;
-  const escala = Math.min(3, Math.max(1, 150 / h)); // agranda recortes pequeños
+  // Las letras demasiado grandes o pequeñas se leen mal: ajusta la altura
+  const escala = h < 150 ? Math.min(3, 150 / h) : h > 300 ? 300 / h : 1;
   const c = document.createElement('canvas');
   c.width = w * escala; c.height = h * escala;
   const ctx = c.getContext('2d');
@@ -440,7 +480,7 @@ function persistir() {
   catch(e) { return false; }
 }
 
-$('guardar').onclick = () => {
+$('guardar').onclick = async () => {
   const folio = $('folio').value.trim().toUpperCase();
   if (!/^[A-Z0-9-]+$/.test(folio)) return aviso('Captura el folio con letras, números o guiones, sin espacios.');
   if (registros.some(x => String(x.folio).toUpperCase() === folio)) return aviso('Ese folio ya está registrado.');
@@ -468,7 +508,7 @@ $('guardar').onclick = () => {
     }
   }
   const resumen = personas(r).map(([rol, d]) => `${d.nombres} - ${rol}`).join('\n');
-  if (!confirm(`Folio ${folio}\n${resumen}${r.ninos.length ? '' : '\n(Sin menores)'}\n\n¿Guardar? Después no podrás agregar menores aquí.`)) return;
+  if (!await preguntar(`Folio ${folio}\n${resumen}${r.ninos.length ? '' : '\n(Sin menores)'}\n\n¿Guardar? Después no podrás agregar menores aquí.`)) return;
   registros.push(r);
   const ok = persistir();
   limpiar(); pintar();
@@ -493,8 +533,8 @@ function mostrarQR(texto) {
 }
 const ninos = r => r.ninos || (r.nino ? [r.nino] : []);
 const personas = r => [[r.parentesco, r.tutor], ...ninos(r).map(n => [n.parentesco || 'Menor', n])];
-function eliminar(r) {
-  if (!confirm('¿Eliminar este folio con todas sus personas?')) return;
+async function eliminar(r) {
+  if (!await preguntar('¿Eliminar este folio con todas sus personas?')) return;
   registros = registros.filter(x => x !== r);
   persistir(); pintar();
 }
