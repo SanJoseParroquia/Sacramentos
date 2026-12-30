@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Registro de autoridad y menores por QR de CURP</title>
+<title>REGISTRO DE ACUSES</title>
 <style>
 :root{--fondo:#eef3f2;--papel:#fff;--tinta:#17302d;--linea:#b9cac6;--tutor:#1f5c73;--nino:#a3346b}
 *{box-sizing:border-box}
@@ -71,14 +71,17 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 .boton{display:inline-block;margin:8px 0;padding:11px 14px;border:1px solid var(--tinta);border-radius:4px;background:var(--papel);font-size:1rem;cursor:pointer}
 .boton:has(.usado){background:#2e7d52;color:#fff}
 #aviso,#pregunta{background:#fff176;color:#000;text-transform:uppercase;font-weight:700;border:0;box-shadow:0 4px 14px #0006}
-#aviso{position:fixed;z-index:20;top:8px;left:8px;right:8px;max-width:640px;margin:auto;padding:14px;cursor:pointer}
-#aviso:empty{display:none}
+.barra{position:fixed;left:0;right:0;bottom:0;z-index:20;margin:0;padding:6px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--linea)}
+#aviso{flex:1 0 100%;margin:0;padding:8px 10px;font-size:.85rem}
+#aviso:empty{background:var(--papel);box-shadow:none}
+#aviso:empty::before{content:"Listo para capturar"}
+body{padding-bottom:170px}
 #pregunta p{white-space:pre-line}
 </style>
 </head>
 <body>
 <main>
-<h1>Registro de autoridad y menores</h1>
+<h1>REGISTRO DE ACUSES</h1>
 <p>Escanea el QR de la CURP de cada persona. Puedes usar la cámara, una foto o un lector USB.</p>
 <section class="folio">
   <p>Inicio del formulario: <b id="inicio"></b></p>
@@ -99,8 +102,8 @@ button.usado,input[type=file].usado{background:#2e7d52;border-color:#2e7d52;colo
 </section>
 <nav id="pestanas" aria-label="Personas del folio"></nav>
 <div class="par" id="par"></div>
-<p id="aviso" role="status"></p>
 <div class="acciones barra">
+  <p id="aviso" role="status"></p>
   <button class="principal" id="guardar">Guardar registro</button>
   <button id="limpiar">Limpiar formulario</button>
 </div>
@@ -140,7 +143,6 @@ let registros = [], camara = null;
 try { registros = JSON.parse(localStorage.getItem(CLAVE_DB)) || []; } catch(e) {}
 
 const aviso = t => $('aviso').textContent = t;
-$('aviso').onclick = () => aviso('');
 function preguntar(texto) {
   $('preguntaTexto').textContent = texto;
   $('pregunta').showModal();
